@@ -35,9 +35,17 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       onAuthSuccess(me.user);
       onClose();
     } catch (err: any) {
-      const msg = err?.message || 'Gagal masuk menggunakan akun Google.';
+      let msg = err?.message || 'Gagal masuk menggunakan akun Google.';
+      try {
+        const parsed = JSON.parse(msg);
+        if (parsed && typeof parsed.error === 'string') {
+          msg = parsed.error;
+        }
+      } catch {}
       if (msg.includes('popup-closed-by-user')) {
         setError('Jendela login Google ditutup sebelum proses selesai.');
+      } else if (msg.includes('Missing or insufficient permissions')) {
+        setError('Izin akses database belum aktif untuk akun ini. Silakan coba masuk kembali.');
       } else {
         setError(msg);
       }

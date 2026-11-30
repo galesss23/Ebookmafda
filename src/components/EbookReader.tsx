@@ -1325,15 +1325,22 @@ export const BlockRenderer: React.FC<{ block: PageBlock }> = ({ block }) => {
               </tr>
             </thead>
             <tbody className="divide-y divide-stone-200 dark:divide-emerald-900/40">
-              {(c.rows || []).map((row: string[], rIdx: number) => (
-                <tr key={rIdx}>
-                  {row.map((cell, cIdx) => (
-                    <td key={cIdx} className="px-4 py-2.5 text-slate-700 dark:text-stone-300">
-                      {cell}
-                    </td>
-                  ))}
-                </tr>
-              ))}
+              {(c.rows || []).map((row: any, rIdx: number) => {
+                const cells: string[] = Array.isArray(row)
+                  ? row
+                  : Array.isArray(row?.cells)
+                    ? row.cells
+                    : [];
+                return (
+                  <tr key={rIdx}>
+                    {cells.map((cell, cIdx) => (
+                      <td key={cIdx} className="px-4 py-2.5 text-slate-700 dark:text-stone-300">
+                        {cell}
+                      </td>
+                    ))}
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

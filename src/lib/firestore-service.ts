@@ -23,6 +23,11 @@ import {
 } from './blueprint-validators';
 import { getSeedBundle } from './seed-data';
 import {
+  deserializeBlocksFromFirestore,
+  sanitizeForFirestore,
+  serializeBlocksForFirestore,
+} from './firestore-serializers';
+import {
   buildCertificateNumber,
   gradeQuizAttempt,
   sanitizeExternalUrl,
@@ -45,6 +50,8 @@ import type {
 } from '../types/ebook';
 
 let currentUserCache: UserProfile | null = null;
+const syncInFlight = new Map<string, Promise<UserProfile>>();
+let seedInFlight: Promise<void> | null = null;
 let idCounter = 0;
 
 function nextNumericId(): number {
@@ -158,6 +165,18 @@ async function recordActivityLog(
 }
 
 export async function syncCurrentUserProfile(fbUser: FirebaseUser): Promise<UserProfile> {
+  const uid = fbUser.uid;
+  const inflight = syncInFlight.get(uid);
+  if (inflight) return inflight;
+
+  const task = runSyncCurrentUserProfile(fbUser).finally(() => {
+    syncInFlight.delete(uid);
+  });
+  syncInFlight.set(uid, task);
+  return task;
+}
+
+async function runSyncCurrentUserProfile(fbUser: FirebaseUser): Promise<UserProfile> {
   const email = (fbUser.email || '').trim().toLowerCase();
   const uid = fbUser.uid;
   const bootstrapped = Boolean(fbUser.emailVerified && isBootstrappedAdminEmail(email));
@@ -280,6 +299,14 @@ async function ensureAdminDocAndSeed(fbUser: FirebaseUser, profile: UserProfile)
 }
 
 export async function seedFirestoreIfEmpty(fbUser: FirebaseUser): Promise<void> {
+  if (seedInFlight) return seedInFlight;
+  seedInFlight = runSeedFirestoreIfEmpty(fbUser).finally(() => {
+    seedInFlight = null;
+  });
+  return seedInFlight;
+}
+
+async function runSeedFirestoreIfEmpty(fbUser: FirebaseUser): Promise<void> {
   const settingsSnap = await getDoc(doc(db, 'website_settings', 'main'));
   if (settingsSnap.exists()) return;
 
@@ -287,116 +314,117 @@ export async function seedFirestoreIfEmpty(fbUser: FirebaseUser): Promise<void> 
   const batch = writeBatch(db);
   const ts = serverTimestamp();
 
-  batch.set(doc(db, 'website_settings', 'main'), {
+  batch.set(doc(db, 'website_settings', 'main'), sanitizeForFirestore({
     ...seed.settings,
     isPublic: true,
     updatedAt: ts,
-  });
+  }));
 
   for (const s of seed.subjects) {
-    batch.set(doc(db, 'subjects', String(s.id)), {
+    batch.set(doc(db, 'subjects', String(s.id)), sanitizeForFirestore({
       ...s,
       isPublic: true,
       createdAt: ts,
-    });
+    }));
   }
 
   for (const c of seed.classes) {
-    batch.set(doc(db, 'classes', String(c.id)), {
+    batch.set(doc(db, 'classes', String(c.id)), sanitizeForFirestore({
       ...c,
       isPublic: true,
       createdAt: ts,
-    });
+    }));
   }
 
   for (const u of seed.users) {
-    batch.set(doc(db, 'users', u.uid), {
+    batch.set(doc(db, 'users', u.uid), sanitizeForFirestore({
       ...u,
       createdAt: ts,
       updatedAt: ts,
-    });
+    }));
   }
 
   for (const m of seed.media) {
-    batch.set(doc(db, 'media', String(m.id)), {
+    batch.set(doc(db, 'media', String(m.id)), sanitizeForFirestore({
       ...m,
       uploadedById: 1,
       uploadedByUid: fbUser.uid,
       isPublic: true,
       createdAt: ts,
-    });
+    }));
   }
 
   for (const e of seed.ebooks) {
-    batch.set(doc(db, 'ebooks', String(e.id)), {
+    batch.set(doc(db, 'ebooks', String(e.id)), sanitizeForFirestore({
       ...e,
       authorUid: fbUser.uid,
       createdAt: ts,
       updatedAt: ts,
-    });
+    }));
   }
 
   for (const ch of seed.chapters) {
-    batch.set(doc(db, 'chapters', String(ch.id)), {
+    batch.set(doc(db, 'chapters', String(ch.id)), sanitizeForFirestore({
       ...ch,
       ebookDocId: String(ch.ebookId),
       isPublic: true,
       createdAt: ts,
-    });
+    }));
   }
 
   for (const pg of seed.pages) {
-    batch.set(doc(db, 'pages', String(pg.id)), {
+    batch.set(doc(db, 'pages', String(pg.id)), sanitizeForFirestore({
       ...pg,
+      blocks: serializeBlocksForFirestore(pg.blocks),
       chapterDocId: String(pg.chapterId),
       ebookDocId: String(pg.ebookId),
       isPublic: true,
       createdAt: ts,
       updatedAt: ts,
-    });
+    }));
   }
 
   for (const qz of seed.quizzes) {
-    batch.set(doc(db, 'quizzes', String(qz.id)), {
+    batch.set(doc(db, 'quizzes', String(qz.id)), sanitizeForFirestore({
       ...qz,
       ebookDocId: String(qz.ebookId),
       createdAt: ts,
-    });
+    }));
   }
 
   for (const q of seed.questions) {
-    batch.set(doc(db, 'questions', String(q.id)), {
+    batch.set(doc(db, 'questions', String(q.id)), sanitizeForFirestore({
       ...q,
       ebookDocId: q.ebookId ? String(q.ebookId) : '',
       isPublic: true,
       createdAt: ts,
-    });
+    }));
   }
 
   for (const a of seed.announcements) {
-    batch.set(doc(db, 'announcements', String(a.id)), {
+    batch.set(doc(db, 'announcements', String(a.id)), sanitizeForFirestore({
       ...a,
       isPublic: true,
       createdAt: ts,
-    });
+    }));
   }
 
   for (const att of seed.quizAttempts) {
-    batch.set(doc(db, 'quiz_attempts', String(att.id)), {
+    batch.set(doc(db, 'quiz_attempts', String(att.id)), sanitizeForFirestore({
       ...att,
       ownerUid: fbUser.uid,
       quizDocId: String(att.quizId),
       ebookDocId: String(att.ebookId),
       completedAt: ts,
-    });
+    }));
   }
 
   for (const log of seed.activityLogs) {
-    batch.set(doc(db, 'activity_logs', String(log.id)), {
+    batch.set(doc(db, 'activity_logs', String(log.id)), sanitizeForFirestore({
       ...log,
       actorUid: fbUser.uid,
       createdAt: ts,
-    });
+    }));
   }
 
   try {
@@ -503,7 +531,9 @@ async function handlePublicEbookDetail(ebookId: number): Promise<EbookDetailResp
   return {
     ebook,
     chapters: chRows.map((r) => r.data).sort((a, b) => a.orderIndex - b.orderIndex),
-    pages: pgRows.map((r) => r.data).sort((a, b) => a.orderIndex - b.orderIndex),
+    pages: pgRows
+      .map((r) => ({ ...r.data, blocks: deserializeBlocksFromFirestore(r.data.blocks) }))
+      .sort((a, b) => a.orderIndex - b.orderIndex),
     quizzes: qzRows.map((r) => r.data).sort((a, b) => a.id - b.id),
     questions: qsRows.map((r) => r.data).sort((a, b) => a.orderIndex - b.orderIndex),
   };
@@ -610,7 +640,8 @@ async function handleSaveStudentProgress(body: Record<string, any>) {
   const badges = Array.isArray(body.badges) ? body.badges.slice(0, 30).map(String) : [];
 
   const fbUser = auth.currentUser;
-  if (!fbUser) {
+  const liveSettings = fbUser ? await getSafeDoc<WebsiteSettings>('website_settings', 'main') : null;
+  if (!fbUser || !liveSettings) {
     const guestKey = String(body.guestKey || 'guest');
     const localRecord = {
       id: ebookId,
@@ -761,7 +792,7 @@ async function handleSubmitQuiz(quizId: number, body: Record<string, any>) {
       attemptId,
       attemptDocId,
       questionId: r.questionId,
-      answer: typeof rawAns === 'string' ? rawAns.slice(0, 4000) : rawAns,
+      answer: sanitizeForFirestore(typeof rawAns === 'string' ? rawAns.slice(0, 4000) : rawAns),
       isCorrect: r.isCorrect,
       scoreAwarded: Math.round(r.scoreAwarded),
       teacherFeedback: '',
@@ -1131,7 +1162,7 @@ export async function dispatchApiRequest<T = any>(
       status: ['draft', 'published', 'archived'].includes(body.status) ? body.status : 'draft',
       scheduledAt: body.scheduledAt ? String(body.scheduledAt).slice(0, 60) : null,
       pdfUrl: clampString(sanitizeExternalUrl(body.pdfUrl), 'Ebook', 'pdfUrl', 2000),
-      metadata,
+      metadata: sanitizeForFirestore(metadata),
       createdAt: ts,
       updatedAt: ts,
     };
@@ -1161,10 +1192,10 @@ export async function dispatchApiRequest<T = any>(
       orderIndex: 0,
       title: 'Halaman 1: Pengantar Materi',
       layoutType: 'single',
-      blocks: [
+      blocks: serializeBlocksForFirestore([
         { id: 'init-h', type: 'heading', content: { level: 2, text: title } },
         { id: 'init-p', type: 'paragraph', content: { text: description } },
-      ],
+      ]),
       audioNarrationText: '',
       isPublic: true,
       createdAt: ts,
@@ -1217,7 +1248,7 @@ export async function dispatchApiRequest<T = any>(
     if (body.status !== undefined && ['draft', 'published', 'archived'].includes(body.status)) patch.status = body.status;
     if (body.scheduledAt !== undefined) patch.scheduledAt = body.scheduledAt ? String(body.scheduledAt).slice(0, 60) : null;
     if (body.pdfUrl !== undefined) patch.pdfUrl = clampString(sanitizeExternalUrl(body.pdfUrl), 'Ebook', 'pdfUrl', 2000);
-    if (body.metadata !== undefined) patch.metadata = body.metadata;
+    if (body.metadata !== undefined) patch.metadata = sanitizeForFirestore(body.metadata);
 
     try {
       await updateDoc(doc(db, 'ebooks', String(id)), patch);
@@ -1274,7 +1305,7 @@ export async function dispatchApiRequest<T = any>(
       authorBio: orig.authorBio || '',
       status: 'draft',
       pdfUrl: orig.pdfUrl || '',
-      metadata: orig.metadata || {},
+      metadata: sanitizeForFirestore(orig.metadata || {}),
       createdAt: ts,
       updatedAt: ts,
     };
@@ -1289,27 +1320,28 @@ export async function dispatchApiRequest<T = any>(
 
     for (const ch of origChapters) {
       const newChId = nextNumericId();
-      batch.set(doc(db, 'chapters', String(newChId)), {
+      batch.set(doc(db, 'chapters', String(newChId)), sanitizeForFirestore({
         ...ch,
         id: newChId,
         ebookId: copyId,
         ebookDocId: String(copyId),
         isPublic: true,
         createdAt: ts,
-      });
+      }));
       for (const pg of origPages.filter((p) => p.chapterId === ch.id)) {
         const newPgId = nextNumericId();
-        batch.set(doc(db, 'pages', String(newPgId)), {
+        batch.set(doc(db, 'pages', String(newPgId)), sanitizeForFirestore({
           ...pg,
           id: newPgId,
           chapterId: newChId,
           chapterDocId: String(newChId),
           ebookId: copyId,
           ebookDocId: String(copyId),
+          blocks: serializeBlocksForFirestore(pg.blocks),
           isPublic: true,
           createdAt: ts,
           updatedAt: ts,
-        });
+        }));
       }
     }
 
@@ -1347,7 +1379,7 @@ export async function dispatchApiRequest<T = any>(
       didYouKnow: clampString(body.didYouKnow ?? '', 'Chapter', 'didYouKnow', 2000),
       realLifeExample: clampString(body.realLifeExample ?? '', 'Chapter', 'realLifeExample', 2000),
       selfActivity: clampString(body.selfActivity ?? '', 'Chapter', 'selfActivity', 2000),
-      islamicValues: body.islamicValues ?? null,
+      islamicValues: sanitizeForFirestore(body.islamicValues ?? null),
       isPublic: true,
       createdAt: ts,
     };
@@ -1361,10 +1393,10 @@ export async function dispatchApiRequest<T = any>(
       orderIndex: 0,
       title: clampString(`Halaman 1 — ${chTitle}`, 'EbookPage', 'title', 250),
       layoutType: 'single',
-      blocks: [
+      blocks: serializeBlocksForFirestore([
         { id: `h-${Date.now()}`, type: 'heading', content: { level: 2, text: chTitle } },
         { id: `p-${Date.now()}`, type: 'paragraph', content: { text: 'Tulis penjelasan materi pembelajaran di sini...' } },
-      ],
+      ]),
       audioNarrationText: '',
       isPublic: true,
       createdAt: ts,
@@ -1400,8 +1432,8 @@ export async function dispatchApiRequest<T = any>(
     if (body.didYouKnow !== undefined) patch.didYouKnow = clampString(body.didYouKnow, 'Chapter', 'didYouKnow', 2000);
     if (body.realLifeExample !== undefined) patch.realLifeExample = clampString(body.realLifeExample, 'Chapter', 'realLifeExample', 2000);
     if (body.selfActivity !== undefined) patch.selfActivity = clampString(body.selfActivity, 'Chapter', 'selfActivity', 2000);
-    if (body.islamicValues !== undefined) patch.islamicValues = body.islamicValues;
-    if (body.workedExample !== undefined) patch.workedExample = body.workedExample;
+    if (body.islamicValues !== undefined) patch.islamicValues = sanitizeForFirestore(body.islamicValues);
+    if (body.workedExample !== undefined) patch.workedExample = sanitizeForFirestore(body.workedExample);
 
     try {
       await updateDoc(doc(db, 'chapters', String(id)), patch);
@@ -1441,9 +1473,11 @@ export async function dispatchApiRequest<T = any>(
       orderIndex: existingPages.length,
       title: clampNonEmpty(body.title, `Halaman ${existingPages.length + 1}`, 'EbookPage', 'title', 250),
       layoutType: clampNonEmpty(body.layoutType, 'single', 'EbookPage', 'layoutType', 40),
-      blocks: Array.isArray(body.blocks)
-        ? body.blocks.slice(0, 100)
-        : [{ id: `p-${Date.now()}`, type: 'paragraph', content: { text: 'Mulai menyusun konten halaman ini...' } }],
+      blocks: serializeBlocksForFirestore(
+        Array.isArray(body.blocks)
+          ? body.blocks.slice(0, 100)
+          : [{ id: `p-${Date.now()}`, type: 'paragraph', content: { text: 'Mulai menyusun konten halaman ini...' } }]
+      ),
       audioNarrationText: clampString(body.audioNarrationText ?? '', 'EbookPage', 'audioNarrationText', 5000),
       isPublic: true,
       createdAt: ts,
@@ -1455,7 +1489,7 @@ export async function dispatchApiRequest<T = any>(
     } catch (err) {
       handleFirestoreError(err, OperationType.CREATE, `pages/${pgId}`);
     }
-    return payload as T;
+    return { ...payload, blocks: deserializeBlocksFromFirestore(payload.blocks) } as T;
   }
 
   const pageMatch = pathname.match(/^\/api\/admin\/pages\/(\d+)$/);
@@ -1468,7 +1502,7 @@ export async function dispatchApiRequest<T = any>(
     const patch: Record<string, any> = { updatedAt: serverTimestamp() };
     if (body.title !== undefined) patch.title = clampNonEmpty(body.title, existing.title, 'EbookPage', 'title', 250);
     if (body.layoutType !== undefined) patch.layoutType = clampNonEmpty(body.layoutType, existing.layoutType, 'EbookPage', 'layoutType', 40);
-    if (body.blocks !== undefined && Array.isArray(body.blocks)) patch.blocks = body.blocks.slice(0, 100);
+    if (body.blocks !== undefined && Array.isArray(body.blocks)) patch.blocks = serializeBlocksForFirestore(body.blocks.slice(0, 100));
     if (body.audioNarrationText !== undefined) patch.audioNarrationText = clampString(body.audioNarrationText, 'EbookPage', 'audioNarrationText', 5000);
     if (body.orderIndex !== undefined) patch.orderIndex = Math.max(0, Math.round(Number(body.orderIndex)));
 
@@ -1477,7 +1511,12 @@ export async function dispatchApiRequest<T = any>(
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `pages/${id}`);
     }
-    return { ...existing, ...patch, updatedAt: new Date().toISOString() } as T;
+    return {
+      ...existing,
+      ...patch,
+      blocks: deserializeBlocksFromFirestore(patch.blocks ?? existing.blocks),
+      updatedAt: new Date().toISOString(),
+    } as T;
   }
 
   if (pageMatch && method === 'DELETE') {
@@ -1849,8 +1888,8 @@ export async function dispatchApiRequest<T = any>(
         : 'pg',
       prompt,
       imageUrl: clampString(sanitizeExternalUrl(body.imageUrl), 'Question', 'imageUrl', 2000),
-      options: body.options ?? [],
-      correctAnswer: body.correctAnswer ?? '',
+      options: sanitizeForFirestore(body.options ?? []),
+      correctAnswer: sanitizeForFirestore(body.correctAnswer ?? ''),
       explanation: clampString(body.explanation || '', 'Question', 'explanation', 3000),
       rubric: clampString(body.rubric || '', 'Question', 'rubric', 2000),
       weight: Math.min(100, Math.max(1, Math.round(Number(body.weight || 5)))),

@@ -8,6 +8,12 @@ import {
   sanitizeHexColor,
 } from './blueprint-validators';
 import { getSeedBundle } from './seed-data';
+import {
+  deserializeBlocksFromFirestore,
+  hasDirectNestedArray,
+  sanitizeForFirestore,
+  serializeBlocksForFirestore,
+} from './firestore-serializers';
 
 test('blueprint-validators enforce max lengths, hex color pattern, admin allowlist, and doc IDs', () => {
   assert.equal(isBootstrappedAdminEmail('ahlakuliah@gmail.com'), true);
@@ -50,3 +56,44 @@ test('getSeedBundle returns complete, consistent Madrasah initial dataset', () =
     assert.ok(q.weight > 0, `Question ${q.id} must have positive weight`);
   }
 });
+
+test('Firestore serialization removes all direct nested arrays and round-trips table blocks cleanly', () => {
+  const seed = getSeedBundle();
+
+  for (const pg of seed.pages) {
+    const serialized = sanitizeForFirestore({
+      ...pg,
+      blocks: serializeBlocksForFirestore(pg.blocks),
+    });
+    assert.equal(
+      hasDirectNestedArray(serialized),
+      false,
+      `Serialized page ${pg.id} must not contain direct nested arrays`
+    );
+
+    const restored = deserializeBlocksFromFirestore(serialized.blocks);
+    assert.deepEqual(restored, pg.blocks, `Page ${pg.id} blocks should round-trip identically`);
+  }
+
+  for (const [key, list] of Object.entries({
+    subjects: seed.subjects,
+    classes: seed.classes,
+    users: seed.users,
+    media: seed.media,
+    ebooks: seed.ebooks,
+    chapters: seed.chapters,
+    quizzes: seed.quizzes,
+    questions: seed.questions,
+    announcements: seed.announcements,
+    quizAttempts: seed.quizAttempts,
+    activityLogs: seed.activityLogs,
+  })) {
+    const cleaned = sanitizeForFirestore(list);
+    assert.equal(
+      hasDirectNestedArray(cleaned),
+      false,
+      `Seed collection ${key} must not contain direct nested arrays after sanitizeForFirestore`
+    );
+  }
+});
+
