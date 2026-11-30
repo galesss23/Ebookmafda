@@ -1,0 +1,463 @@
+{
+  "entities": {
+    "WebsiteSettings": {
+      "title": "WebsiteSettings",
+      "description": "Madrasah portal identity, branding, theme, and certificate configuration.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer", "description": "Numeric compatibility identifier." },
+        "schoolName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "slogan": { "type": "string", "maxLength": 400 },
+        "logoUrl": { "type": "string", "maxLength": 2500000 },
+        "faviconUrl": { "type": "string", "maxLength": 500000 },
+        "primaryColor": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$", "maxLength": 7 },
+        "themeMode": { "type": "string", "enum": ["light", "dark"], "maxLength": 10 },
+        "bannerUrl": { "type": "string", "maxLength": 2000 },
+        "contactEmail": { "type": "string", "maxLength": 200 },
+        "contactPhone": { "type": "string", "maxLength": 60 },
+        "address": { "type": "string", "maxLength": 500 },
+        "activeAcademicYear": { "type": "string", "maxLength": 40 },
+        "activeSemester": { "type": "string", "enum": ["Ganjil", "Genap"], "maxLength": 10 },
+        "principalName": { "type": "string", "maxLength": 200 },
+        "principalSignatureUrl": { "type": "string", "maxLength": 500000 },
+        "certificatePrefix": { "type": "string", "maxLength": 60 },
+        "certificateMinScore": { "type": "integer" },
+        "footerText": { "type": "string", "maxLength": 400 },
+        "developerInfo": { "type": "string", "maxLength": 300 },
+        "maintenanceMode": { "type": "boolean" },
+        "isPublic": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["id", "schoolName", "primaryColor", "themeMode", "activeSemester", "certificateMinScore", "maintenanceMode", "isPublic", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted staff/admin role assignment keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "role": { "type": "string", "enum": ["super_admin", "guru"], "maxLength": 20 },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "role", "fullName", "createdAt", "updatedAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Directory profile for students, teachers, and administrators.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "roleName": { "type": "string", "enum": ["super_admin", "guru", "siswa"], "maxLength": 20 },
+        "classId": { "type": "integer" },
+        "nisnOrNip": { "type": "string", "maxLength": 50 },
+        "avatarUrl": { "type": "string", "maxLength": 2000 },
+        "bio": { "type": "string", "maxLength": 1000 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "assignedSubjects": { "type": "array" },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "uid", "email", "fullName", "roleName", "assignedSubjects", "isActive", "createdAt", "updatedAt"]
+    },
+    "Subject": {
+      "title": "Subject",
+      "description": "Curriculum subject definition.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "code": { "type": "string", "minLength": 2, "maxLength": 30 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "category": { "type": "string", "maxLength": 100 },
+        "curriculum": { "type": "string", "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "teacherName": { "type": "string", "maxLength": 200 },
+        "iconName": { "type": "string", "maxLength": 60 },
+        "isPublic": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "code", "name", "category", "isPublic", "createdAt"]
+    },
+    "ClassRoom": {
+      "title": "ClassRoom",
+      "description": "Madrasah class / rombel definition.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "gradeLevel": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "rombel": { "type": "string", "maxLength": 50 },
+        "semester": { "type": "string", "maxLength": 20 },
+        "academicYear": { "type": "string", "maxLength": 30 },
+        "homeroomTeacher": { "type": "string", "maxLength": 200 },
+        "isPublic": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "gradeLevel", "isPublic", "createdAt"]
+    },
+    "Announcement": {
+      "title": "Announcement",
+      "description": "Portal notice board announcement.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 250 },
+        "content": { "type": "string", "minLength": 1, "maxLength": 4000 },
+        "category": { "type": "string", "enum": ["umum", "ujian", "tugas", "ebook"], "maxLength": 20 },
+        "targetRole": { "type": "string", "enum": ["semua", "siswa", "guru"], "maxLength": 20 },
+        "imageUrl": { "type": "string", "maxLength": 2000 },
+        "attachmentName": { "type": "string", "maxLength": 200 },
+        "attachmentUrl": { "type": "string", "maxLength": 2000 },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "isPinned": { "type": "boolean" },
+        "isPublic": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "content", "category", "targetRole", "authorName", "isPinned", "isPublic", "createdAt"]
+    },
+    "Ebook": {
+      "title": "Ebook",
+      "description": "Interactive digital textbook.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "slug": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 250 },
+        "subtitle": { "type": "string", "maxLength": 400 },
+        "description": { "type": "string", "minLength": 1, "maxLength": 3000 },
+        "coverUrl": { "type": "string", "maxLength": 2000000 },
+        "subjectId": { "type": "integer" },
+        "gradeLevel": { "type": "string", "maxLength": 20 },
+        "semester": { "type": "string", "maxLength": 20 },
+        "curriculum": { "type": "string", "maxLength": 200 },
+        "authorId": { "type": "integer" },
+        "authorUid": { "type": "string", "maxLength": 128 },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "authorTitle": { "type": "string", "maxLength": 200 },
+        "authorBio": { "type": "string", "maxLength": 1500 },
+        "status": { "type": "string", "enum": ["draft", "published", "archived"], "maxLength": 20 },
+        "scheduledAt": { "type": "string", "maxLength": 60 },
+        "pdfUrl": { "type": "string", "maxLength": 2000 },
+        "metadata": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "slug", "title", "description", "gradeLevel", "semester", "authorName", "status", "metadata", "createdAt", "updatedAt"]
+    },
+    "Chapter": {
+      "title": "Chapter",
+      "description": "E-book chapter with pedagogical metadata.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "ebookId": { "type": "integer" },
+        "ebookDocId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orderIndex": { "type": "integer" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 250 },
+        "subtitle": { "type": "string", "maxLength": 400 },
+        "learningObjectives": { "type": "array" },
+        "triggerQuestion": { "type": "string", "maxLength": 2000 },
+        "apperception": { "type": "string", "maxLength": 2500 },
+        "summary": { "type": "string", "maxLength": 3000 },
+        "islamicValues": { "type": "object" },
+        "didYouKnow": { "type": "string", "maxLength": 2000 },
+        "realLifeExample": { "type": "string", "maxLength": 2000 },
+        "workedExample": { "type": "object" },
+        "selfActivity": { "type": "string", "maxLength": 2000 },
+        "isPublic": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ebookId", "ebookDocId", "orderIndex", "title", "learningObjectives", "isPublic", "createdAt"]
+    },
+    "EbookPage": {
+      "title": "EbookPage",
+      "description": "Content page inside a chapter.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "chapterId": { "type": "integer" },
+        "chapterDocId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ebookId": { "type": "integer" },
+        "ebookDocId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orderIndex": { "type": "integer" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 250 },
+        "layoutType": { "type": "string", "maxLength": 40 },
+        "blocks": { "type": "array" },
+        "audioNarrationText": { "type": "string", "maxLength": 5000 },
+        "isPublic": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "chapterId", "chapterDocId", "ebookId", "ebookDocId", "orderIndex", "title", "layoutType", "blocks", "isPublic", "createdAt", "updatedAt"]
+    },
+    "Quiz": {
+      "title": "Quiz",
+      "description": "Evaluation or practice quiz associated with an e-book.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "ebookId": { "type": "integer" },
+        "ebookDocId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 250 },
+        "description": { "type": "string", "maxLength": 1500 },
+        "quizType": { "type": "string", "enum": ["latihan", "kuis", "evaluasi"], "maxLength": 20 },
+        "durationMinutes": { "type": "integer" },
+        "maxAttempts": { "type": "integer" },
+        "shuffleQuestions": { "type": "boolean" },
+        "passingScore": { "type": "integer" },
+        "isPublished": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ebookId", "ebookDocId", "title", "quizType", "durationMinutes", "maxAttempts", "shuffleQuestions", "passingScore", "isPublished", "createdAt"]
+    },
+    "Question": {
+      "title": "Question",
+      "description": "Assessment question item.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "quizId": { "type": "integer" },
+        "ebookId": { "type": "integer" },
+        "ebookDocId": { "type": "string", "maxLength": 128 },
+        "subjectId": { "type": "integer" },
+        "questionType": { "type": "string", "enum": ["pg", "pg_kompleks", "benar_salah", "menjodohkan", "isian", "uraian", "hots"], "maxLength": 20 },
+        "prompt": { "type": "string", "minLength": 1, "maxLength": 3000 },
+        "imageUrl": { "type": "string", "maxLength": 2000 },
+        "options": { "type": "object" },
+        "correctAnswer": { "type": "string", "maxLength": 3000 },
+        "explanation": { "type": "string", "maxLength": 3000 },
+        "rubric": { "type": "string", "maxLength": 2000 },
+        "weight": { "type": "integer" },
+        "difficulty": { "type": "string", "maxLength": 20 },
+        "orderIndex": { "type": "integer" },
+        "isPublic": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "questionType", "prompt", "weight", "difficulty", "orderIndex", "isPublic", "createdAt"]
+    },
+    "MediaAsset": {
+      "title": "MediaAsset",
+      "description": "Media library asset reference.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 250 },
+        "fileType": { "type": "string", "enum": ["image", "pdf", "audio", "video", "document"], "maxLength": 20 },
+        "mimeType": { "type": "string", "maxLength": 100 },
+        "url": { "type": "string", "minLength": 1, "maxLength": 2000000 },
+        "sizeBytes": { "type": "integer" },
+        "uploadedById": { "type": "integer" },
+        "uploadedByUid": { "type": "string", "maxLength": 128 },
+        "isPublic": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "fileType", "url", "isPublic", "createdAt"]
+    },
+    "StudentProgress": {
+      "title": "StudentProgress",
+      "description": "Per-student e-book reading progress.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "integer" },
+        "ebookId": { "type": "integer" },
+        "ebookDocId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "completedSections": { "type": "array" },
+        "currentPageIndex": { "type": "integer" },
+        "percentComplete": { "type": "integer" },
+        "timeSpentSeconds": { "type": "integer" },
+        "starsEarned": { "type": "integer" },
+        "badges": { "type": "array" },
+        "lastAccessedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "ebookId", "ebookDocId", "completedSections", "currentPageIndex", "percentComplete", "timeSpentSeconds", "starsEarned", "badges", "lastAccessedAt"]
+    },
+    "QuizAttempt": {
+      "title": "QuizAttempt",
+      "description": "Submitted quiz evaluation summary.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "quizId": { "type": "integer" },
+        "quizDocId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ebookId": { "type": "integer" },
+        "ebookDocId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "integer" },
+        "studentName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "className": { "type": "string", "maxLength": 100 },
+        "score": { "type": "integer" },
+        "maxScore": { "type": "integer" },
+        "percentage": { "type": "integer" },
+        "passed": { "type": "boolean" },
+        "starsEarned": { "type": "integer" },
+        "badges": { "type": "array" },
+        "durationSeconds": { "type": "integer" },
+        "completedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "quizId", "quizDocId", "ebookId", "ebookDocId", "studentName", "score", "maxScore", "percentage", "passed", "starsEarned", "badges", "durationSeconds", "completedAt"]
+    },
+    "StudentAnswer": {
+      "title": "StudentAnswer",
+      "description": "Per-question answer record linked to a quiz attempt.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "attemptId": { "type": "integer" },
+        "attemptDocId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "questionId": { "type": "integer" },
+        "answer": { "type": "string", "maxLength": 4000 },
+        "isCorrect": { "type": "boolean" },
+        "scoreAwarded": { "type": "integer" },
+        "teacherFeedback": { "type": "string", "maxLength": 1500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "attemptId", "attemptDocId", "questionId", "isCorrect", "scoreAwarded", "createdAt"]
+    },
+    "Reflection": {
+      "title": "Reflection",
+      "description": "Student learning reflection journal.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "integer" },
+        "ebookId": { "type": "integer" },
+        "ebookDocId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "className": { "type": "string", "maxLength": 100 },
+        "learnedToday": { "type": "string", "minLength": 1, "maxLength": 3000 },
+        "understoodMaterial": { "type": "string", "minLength": 1, "maxLength": 3000 },
+        "difficultMaterial": { "type": "string", "maxLength": 3000 },
+        "dailyApplication": { "type": "string", "maxLength": 3000 },
+        "moodEmoji": { "type": "string", "maxLength": 20 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "ebookId", "ebookDocId", "studentName", "learnedToday", "understoodMaterial", "moodEmoji", "createdAt"]
+    },
+    "Certificate": {
+      "title": "Certificate",
+      "description": "Issued completion certificate keyed by verification code.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "certificateNumber": { "type": "string", "minLength": 3, "maxLength": 100 },
+        "userId": { "type": "integer" },
+        "ebookId": { "type": "integer" },
+        "ebookDocId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "className": { "type": "string", "maxLength": 100 },
+        "schoolName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "subjectTitle": { "type": "string", "minLength": 1, "maxLength": 250 },
+        "objectiveScore": { "type": "integer" },
+        "teacherName": { "type": "string", "maxLength": 200 },
+        "principalName": { "type": "string", "maxLength": 200 },
+        "verificationCode": { "type": "string", "minLength": 6, "maxLength": 40, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "status": { "type": "string", "enum": ["active", "revoked"], "maxLength": 20 },
+        "issuedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "certificateNumber", "ebookId", "ebookDocId", "studentName", "schoolName", "subjectTitle", "objectiveScore", "verificationCode", "status", "issuedAt"]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Immutable CMS administrative activity log.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "integer" },
+        "userName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "userRole": { "type": "string", "enum": ["super_admin", "guru"], "maxLength": 20 },
+        "action": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "entityType": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "entityId": { "type": "string", "maxLength": 128 },
+        "details": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "actorUid", "userName", "userRole", "action", "entityType", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/website_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/WebsiteSettings" },
+      "description": "Global website branding and configuration (singleton 'main')."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Authoritative RBAC role mappings keyed by Firebase UID."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Directory profiles with owner/admin PII isolation."
+    },
+    "/subjects/{subjectId}": {
+      "schema": { "$ref": "#/entities/Subject" },
+      "description": "Curriculum subjects."
+    },
+    "/classes/{classId}": {
+      "schema": { "$ref": "#/entities/ClassRoom" },
+      "description": "School classes / rombel."
+    },
+    "/announcements/{announcementId}": {
+      "schema": { "$ref": "#/entities/Announcement" },
+      "description": "Madrasah announcements."
+    },
+    "/ebooks/{ebookId}": {
+      "schema": { "$ref": "#/entities/Ebook" },
+      "description": "Interactive digital textbooks."
+    },
+    "/chapters/{chapterId}": {
+      "schema": { "$ref": "#/entities/Chapter" },
+      "description": "Chapters belonging to e-books."
+    },
+    "/pages/{pageId}": {
+      "schema": { "$ref": "#/entities/EbookPage" },
+      "description": "Rich block pages belonging to chapters and e-books."
+    },
+    "/quizzes/{quizId}": {
+      "schema": { "$ref": "#/entities/Quiz" },
+      "description": "Quizzes belonging to e-books."
+    },
+    "/questions/{questionId}": {
+      "schema": { "$ref": "#/entities/Question" },
+      "description": "Evaluation and practice questions."
+    },
+    "/media/{mediaId}": {
+      "schema": { "$ref": "#/entities/MediaAsset" },
+      "description": "Media library assets."
+    },
+    "/student_progress/{progressId}": {
+      "schema": { "$ref": "#/entities/StudentProgress" },
+      "description": "Student e-book reading progress."
+    },
+    "/quiz_attempts/{attemptId}": {
+      "schema": { "$ref": "#/entities/QuizAttempt" },
+      "description": "Completed quiz attempt records."
+    },
+    "/student_answers/{answerId}": {
+      "schema": { "$ref": "#/entities/StudentAnswer" },
+      "description": "Per-question student answers linked to quiz attempts."
+    },
+    "/reflections/{reflectionId}": {
+      "schema": { "$ref": "#/entities/Reflection" },
+      "description": "Student learning reflections."
+    },
+    "/certificates/{certId}": {
+      "schema": { "$ref": "#/entities/Certificate" },
+      "description": "Issued completion certificates keyed by verification code."
+    },
+    "/activity_logs/{logId}": {
+      "schema": { "$ref": "#/entities/ActivityLog" },
+      "description": "Immutable CMS administrative activity log."
+    }
+  }
+}

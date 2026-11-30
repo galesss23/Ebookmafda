@@ -1,0 +1,791 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Pillar 4.1: Global Safety Net (Default Deny Catch-All)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HELPERS ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser()
+        && request.auth.token.email in ['ahlakuliah@gmail.com', 'faisolindra74@gmail.com'];
+    }
+
+    function isSuperAdmin() {
+      return isBootstrappedAdmin()
+        || (isVerifiedUser()
+            && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+            && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'super_admin');
+    }
+
+    function isStaff() {
+      return isBootstrappedAdmin()
+        || (isVerifiedUser()
+            && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+            && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role in ['super_admin', 'guru']);
+    }
+
+    function isOptStr(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptInt(data, key) {
+      return !(key in data) || data[key] == null || data[key] is int;
+    }
+
+    // --- VALIDATION BLUEPRINTS ---
+    function isValidWebsiteSettings(data) {
+      return data.keys().hasAll([
+          'id', 'schoolName', 'primaryColor', 'themeMode', 'activeSemester',
+          'certificateMinScore', 'maintenanceMode', 'isPublic', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'schoolName', 'slogan', 'logoUrl', 'faviconUrl', 'primaryColor',
+          'themeMode', 'bannerUrl', 'contactEmail', 'contactPhone', 'address',
+          'activeAcademicYear', 'activeSemester', 'principalName', 'principalSignatureUrl',
+          'certificatePrefix', 'certificateMinScore', 'footerText', 'developerInfo',
+          'maintenanceMode', 'isPublic', 'updatedAt'
+        ])
+        && data.id is int && data.id >= 1
+        && data.schoolName is string && data.schoolName.size() >= 1 && data.schoolName.size() <= 200
+        && data.primaryColor is string && data.primaryColor.size() <= 7 && data.primaryColor.matches('^#[0-9A-Fa-f]{6}$')
+        && data.themeMode in ['light', 'dark']
+        && data.activeSemester in ['Ganjil', 'Genap']
+        && data.certificateMinScore is int && data.certificateMinScore >= 0 && data.certificateMinScore <= 100
+        && data.maintenanceMode is bool
+        && data.isPublic is bool
+        && data.updatedAt is timestamp
+        && isOptStr(data, 'slogan', 400)
+        && isOptStr(data, 'logoUrl', 2500000)
+        && isOptStr(data, 'faviconUrl', 500000)
+        && isOptStr(data, 'bannerUrl', 2000)
+        && isOptStr(data, 'contactEmail', 200)
+        && isOptStr(data, 'contactPhone', 60)
+        && isOptStr(data, 'address', 500)
+        && isOptStr(data, 'activeAcademicYear', 40)
+        && isOptStr(data, 'principalName', 200)
+        && isOptStr(data, 'principalSignatureUrl', 500000)
+        && isOptStr(data, 'certificatePrefix', 60)
+        && isOptStr(data, 'footerText', 400)
+        && isOptStr(data, 'developerInfo', 300);
+    }
+
+    function isValidAdminRecord(data) {
+      return data.keys().hasAll(['uid', 'email', 'role', 'fullName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'role', 'fullName', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.role in ['super_admin', 'guru']
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 200
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['id', 'uid', 'email', 'fullName', 'roleName', 'assignedSubjects', 'isActive', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'uid', 'email', 'fullName', 'roleName', 'classId', 'nisnOrNip',
+          'avatarUrl', 'bio', 'phone', 'assignedSubjects', 'isActive', 'createdAt', 'updatedAt'
+        ])
+        && data.id is int && data.id >= 1
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 200
+        && data.roleName in ['super_admin', 'guru', 'siswa']
+        && isOptInt(data, 'classId')
+        && isOptStr(data, 'nisnOrNip', 50)
+        && isOptStr(data, 'avatarUrl', 2000)
+        && isOptStr(data, 'bio', 1000)
+        && isOptStr(data, 'phone', 40)
+        && data.assignedSubjects is list && data.assignedSubjects.size() <= 50
+        && (data.assignedSubjects.size() == 0 || data.assignedSubjects[0] is int)
+        && data.isActive is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSubject(data) {
+      return data.keys().hasAll(['id', 'code', 'name', 'category', 'isPublic', 'createdAt'])
+        && data.keys().hasOnly(['id', 'code', 'name', 'category', 'curriculum', 'description', 'teacherName', 'iconName', 'isPublic', 'createdAt'])
+        && data.id is int && data.id >= 1
+        && data.code is string && data.code.size() >= 2 && data.code.size() <= 30
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 150
+        && data.category is string && data.category.size() <= 100
+        && isOptStr(data, 'curriculum', 200)
+        && isOptStr(data, 'description', 1000)
+        && isOptStr(data, 'teacherName', 200)
+        && isOptStr(data, 'iconName', 60)
+        && data.isPublic is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidClassRoom(data) {
+      return data.keys().hasAll(['id', 'name', 'gradeLevel', 'isPublic', 'createdAt'])
+        && data.keys().hasOnly(['id', 'name', 'gradeLevel', 'rombel', 'semester', 'academicYear', 'homeroomTeacher', 'isPublic', 'createdAt'])
+        && data.id is int && data.id >= 1
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.gradeLevel is string && data.gradeLevel.size() >= 1 && data.gradeLevel.size() <= 20
+        && isOptStr(data, 'rombel', 50)
+        && isOptStr(data, 'semester', 20)
+        && isOptStr(data, 'academicYear', 30)
+        && isOptStr(data, 'homeroomTeacher', 200)
+        && data.isPublic is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAnnouncement(data) {
+      return data.keys().hasAll(['id', 'title', 'content', 'category', 'targetRole', 'authorName', 'isPinned', 'isPublic', 'createdAt'])
+        && data.keys().hasOnly(['id', 'title', 'content', 'category', 'targetRole', 'imageUrl', 'attachmentName', 'attachmentUrl', 'authorName', 'isPinned', 'isPublic', 'createdAt'])
+        && data.id is int && data.id >= 1
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 250
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 4000
+        && data.category in ['umum', 'ujian', 'tugas', 'ebook']
+        && data.targetRole in ['semua', 'siswa', 'guru']
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 200
+        && isOptStr(data, 'imageUrl', 2000)
+        && isOptStr(data, 'attachmentName', 200)
+        && isOptStr(data, 'attachmentUrl', 2000)
+        && data.isPinned is bool
+        && data.isPublic is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidEbook(data) {
+      return data.keys().hasAll(['id', 'slug', 'title', 'description', 'gradeLevel', 'semester', 'authorName', 'status', 'metadata', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'slug', 'title', 'subtitle', 'description', 'coverUrl', 'subjectId',
+          'gradeLevel', 'semester', 'curriculum', 'authorId', 'authorUid', 'authorName',
+          'authorTitle', 'authorBio', 'status', 'scheduledAt', 'pdfUrl', 'metadata',
+          'createdAt', 'updatedAt'
+        ])
+        && data.id is int && data.id >= 1
+        && data.slug is string && data.slug.size() >= 1 && data.slug.size() <= 150
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 250
+        && data.description is string && data.description.size() >= 1 && data.description.size() <= 3000
+        && isOptStr(data, 'subtitle', 400)
+        && isOptStr(data, 'coverUrl', 2000000)
+        && isOptInt(data, 'subjectId')
+        && data.gradeLevel is string && data.gradeLevel.size() <= 20
+        && data.semester is string && data.semester.size() <= 20
+        && isOptStr(data, 'curriculum', 200)
+        && isOptInt(data, 'authorId')
+        && isOptStr(data, 'authorUid', 128)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 200
+        && isOptStr(data, 'authorTitle', 200)
+        && isOptStr(data, 'authorBio', 1500)
+        && data.status in ['draft', 'published', 'archived']
+        && (!( 'scheduledAt' in data ) || data.scheduledAt == null || (data.scheduledAt is string && data.scheduledAt.size() <= 60))
+        && isOptStr(data, 'pdfUrl', 2000)
+        && data.metadata is map
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidChapter(data) {
+      return data.keys().hasAll(['id', 'ebookId', 'ebookDocId', 'orderIndex', 'title', 'learningObjectives', 'isPublic', 'createdAt'])
+        && data.keys().hasOnly([
+          'id', 'ebookId', 'ebookDocId', 'orderIndex', 'title', 'subtitle',
+          'learningObjectives', 'triggerQuestion', 'apperception', 'summary',
+          'islamicValues', 'didYouKnow', 'realLifeExample', 'workedExample',
+          'selfActivity', 'isPublic', 'createdAt'
+        ])
+        && data.id is int && data.id >= 1
+        && data.ebookId is int && data.ebookId >= 1
+        && isValidId(data.ebookDocId)
+        && data.orderIndex is int && data.orderIndex >= 0
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 250
+        && isOptStr(data, 'subtitle', 400)
+        && data.learningObjectives is list && data.learningObjectives.size() <= 30
+        && (data.learningObjectives.size() == 0 || data.learningObjectives[0] is string)
+        && isOptStr(data, 'triggerQuestion', 2000)
+        && isOptStr(data, 'apperception', 2500)
+        && isOptStr(data, 'summary', 3000)
+        && (!( 'islamicValues' in data ) || data.islamicValues == null || data.islamicValues is map)
+        && isOptStr(data, 'didYouKnow', 2000)
+        && isOptStr(data, 'realLifeExample', 2000)
+        && (!( 'workedExample' in data ) || data.workedExample == null || data.workedExample is map)
+        && isOptStr(data, 'selfActivity', 2000)
+        && data.isPublic is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPage(data) {
+      return data.keys().hasAll(['id', 'chapterId', 'chapterDocId', 'ebookId', 'ebookDocId', 'orderIndex', 'title', 'layoutType', 'blocks', 'isPublic', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'chapterId', 'chapterDocId', 'ebookId', 'ebookDocId',
+          'orderIndex', 'title', 'layoutType', 'blocks', 'audioNarrationText',
+          'isPublic', 'createdAt', 'updatedAt'
+        ])
+        && data.id is int && data.id >= 1
+        && data.chapterId is int && data.chapterId >= 1
+        && isValidId(data.chapterDocId)
+        && data.ebookId is int && data.ebookId >= 1
+        && isValidId(data.ebookDocId)
+        && data.orderIndex is int && data.orderIndex >= 0
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 250
+        && data.layoutType is string && data.layoutType.size() <= 40
+        && data.blocks is list && data.blocks.size() <= 100
+        && (data.blocks.size() == 0 || data.blocks[0] is map)
+        && isOptStr(data, 'audioNarrationText', 5000)
+        && data.isPublic is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidQuiz(data) {
+      return data.keys().hasAll(['id', 'ebookId', 'ebookDocId', 'title', 'quizType', 'durationMinutes', 'maxAttempts', 'shuffleQuestions', 'passingScore', 'isPublished', 'createdAt'])
+        && data.keys().hasOnly([
+          'id', 'ebookId', 'ebookDocId', 'title', 'description', 'quizType',
+          'durationMinutes', 'maxAttempts', 'shuffleQuestions', 'passingScore',
+          'isPublished', 'createdAt'
+        ])
+        && data.id is int && data.id >= 1
+        && data.ebookId is int && data.ebookId >= 1
+        && isValidId(data.ebookDocId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 250
+        && isOptStr(data, 'description', 1500)
+        && data.quizType in ['latihan', 'kuis', 'evaluasi']
+        && data.durationMinutes is int && data.durationMinutes >= 1 && data.durationMinutes <= 300
+        && data.maxAttempts is int && data.maxAttempts >= 1 && data.maxAttempts <= 100
+        && data.shuffleQuestions is bool
+        && data.passingScore is int && data.passingScore >= 0 && data.passingScore <= 100
+        && data.isPublished is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidQuestion(data) {
+      return data.keys().hasAll(['id', 'questionType', 'prompt', 'weight', 'difficulty', 'orderIndex', 'isPublic', 'createdAt'])
+        && data.keys().hasOnly([
+          'id', 'quizId', 'ebookId', 'ebookDocId', 'subjectId', 'questionType',
+          'prompt', 'imageUrl', 'options', 'correctAnswer', 'explanation',
+          'rubric', 'weight', 'difficulty', 'orderIndex', 'isPublic', 'createdAt'
+        ])
+        && data.id is int && data.id >= 1
+        && isOptInt(data, 'quizId')
+        && isOptInt(data, 'ebookId')
+        && isOptStr(data, 'ebookDocId', 128)
+        && isOptInt(data, 'subjectId')
+        && data.questionType in ['pg', 'pg_kompleks', 'benar_salah', 'menjodohkan', 'isian', 'uraian', 'hots']
+        && data.prompt is string && data.prompt.size() >= 1 && data.prompt.size() <= 3000
+        && isOptStr(data, 'imageUrl', 2000)
+        && (!('options' in data) || (data.options is list && data.options.size() <= 20) || data.options is map)
+        && (!('correctAnswer' in data) || data.correctAnswer is bool || (data.correctAnswer is string && data.correctAnswer.size() <= 4000) || (data.correctAnswer is list && data.correctAnswer.size() <= 20) || data.correctAnswer is map)
+        && isOptStr(data, 'explanation', 3000)
+        && isOptStr(data, 'rubric', 2000)
+        && data.weight is int && data.weight >= 1 && data.weight <= 100
+        && data.difficulty is string && data.difficulty.size() <= 20
+        && data.orderIndex is int && data.orderIndex >= 0
+        && data.isPublic is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidMediaAsset(data) {
+      return data.keys().hasAll(['id', 'title', 'fileType', 'url', 'isPublic', 'createdAt'])
+        && data.keys().hasOnly(['id', 'title', 'fileType', 'mimeType', 'url', 'sizeBytes', 'uploadedById', 'uploadedByUid', 'isPublic', 'createdAt'])
+        && data.id is int && data.id >= 1
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 250
+        && data.fileType in ['image', 'pdf', 'audio', 'video', 'document']
+        && isOptStr(data, 'mimeType', 100)
+        && data.url is string && data.url.size() >= 1 && data.url.size() <= 2000000
+        && isOptInt(data, 'sizeBytes')
+        && isOptInt(data, 'uploadedById')
+        && isOptStr(data, 'uploadedByUid', 128)
+        && data.isPublic is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidStudentProgress(data) {
+      return data.keys().hasAll(['id', 'ownerUid', 'ebookId', 'ebookDocId', 'completedSections', 'currentPageIndex', 'percentComplete', 'timeSpentSeconds', 'starsEarned', 'badges', 'lastAccessedAt'])
+        && data.keys().hasOnly([
+          'id', 'ownerUid', 'userId', 'ebookId', 'ebookDocId', 'completedSections',
+          'currentPageIndex', 'percentComplete', 'timeSpentSeconds', 'starsEarned',
+          'badges', 'lastAccessedAt'
+        ])
+        && data.id is int && data.id >= 1
+        && isValidId(data.ownerUid)
+        && isOptInt(data, 'userId')
+        && data.ebookId is int && data.ebookId >= 1
+        && isValidId(data.ebookDocId)
+        && data.completedSections is list && data.completedSections.size() <= 100
+        && (data.completedSections.size() == 0 || data.completedSections[0] is string)
+        && data.currentPageIndex is int && data.currentPageIndex >= 0
+        && data.percentComplete is int && data.percentComplete >= 0 && data.percentComplete <= 100
+        && data.timeSpentSeconds is int && data.timeSpentSeconds >= 0
+        && data.starsEarned is int && data.starsEarned >= 0 && data.starsEarned <= 5
+        && data.badges is list && data.badges.size() <= 30
+        && (data.badges.size() == 0 || data.badges[0] is string)
+        && data.lastAccessedAt is timestamp;
+    }
+
+    function isValidQuizAttempt(data) {
+      return data.keys().hasAll(['id', 'ownerUid', 'quizId', 'quizDocId', 'ebookId', 'ebookDocId', 'studentName', 'score', 'maxScore', 'percentage', 'passed', 'starsEarned', 'badges', 'durationSeconds', 'completedAt'])
+        && data.keys().hasOnly([
+          'id', 'ownerUid', 'quizId', 'quizDocId', 'ebookId', 'ebookDocId', 'userId',
+          'studentName', 'className', 'score', 'maxScore', 'percentage', 'passed',
+          'starsEarned', 'badges', 'durationSeconds', 'completedAt'
+        ])
+        && data.id is int && data.id >= 1
+        && isValidId(data.ownerUid)
+        && data.quizId is int && data.quizId >= 1
+        && isValidId(data.quizDocId)
+        && data.ebookId is int && data.ebookId >= 1
+        && isValidId(data.ebookDocId)
+        && isOptInt(data, 'userId')
+        && data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 200
+        && isOptStr(data, 'className', 100)
+        && data.score is int && data.score >= 0
+        && data.maxScore is int && data.maxScore >= 0
+        && data.percentage is int && data.percentage >= 0 && data.percentage <= 100
+        && data.passed is bool
+        && data.starsEarned is int && data.starsEarned >= 0 && data.starsEarned <= 5
+        && data.badges is list && data.badges.size() <= 20
+        && (data.badges.size() == 0 || data.badges[0] is string)
+        && data.durationSeconds is int && data.durationSeconds >= 0
+        && data.completedAt is timestamp;
+    }
+
+    function isValidStudentAnswer(data) {
+      return data.keys().hasAll(['id', 'ownerUid', 'attemptId', 'attemptDocId', 'questionId', 'isCorrect', 'scoreAwarded', 'createdAt'])
+        && data.keys().hasOnly([
+          'id', 'ownerUid', 'attemptId', 'attemptDocId', 'questionId',
+          'answer', 'isCorrect', 'scoreAwarded', 'teacherFeedback', 'createdAt'
+        ])
+        && data.id is int && data.id >= 1
+        && isValidId(data.ownerUid)
+        && data.attemptId is int && data.attemptId >= 1
+        && isValidId(data.attemptDocId)
+        && data.questionId is int && data.questionId >= 1
+        && (!('answer' in data) || data.answer == null || data.answer is bool || (data.answer is string && data.answer.size() <= 4000) || (data.answer is list && data.answer.size() <= 20) || data.answer is map)
+        && data.isCorrect is bool
+        && data.scoreAwarded is int && data.scoreAwarded >= 0
+        && isOptStr(data, 'teacherFeedback', 1500)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidReflection(data) {
+      return data.keys().hasAll(['id', 'ownerUid', 'ebookId', 'ebookDocId', 'studentName', 'learnedToday', 'understoodMaterial', 'moodEmoji', 'createdAt'])
+        && data.keys().hasOnly([
+          'id', 'ownerUid', 'userId', 'ebookId', 'ebookDocId', 'studentName', 'className',
+          'learnedToday', 'understoodMaterial', 'difficultMaterial', 'dailyApplication',
+          'moodEmoji', 'createdAt'
+        ])
+        && data.id is int && data.id >= 1
+        && isValidId(data.ownerUid)
+        && isOptInt(data, 'userId')
+        && data.ebookId is int && data.ebookId >= 1
+        && isValidId(data.ebookDocId)
+        && data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 200
+        && isOptStr(data, 'className', 100)
+        && data.learnedToday is string && data.learnedToday.size() >= 1 && data.learnedToday.size() <= 3000
+        && data.understoodMaterial is string && data.understoodMaterial.size() >= 1 && data.understoodMaterial.size() <= 3000
+        && isOptStr(data, 'difficultMaterial', 3000)
+        && isOptStr(data, 'dailyApplication', 3000)
+        && data.moodEmoji is string && data.moodEmoji.size() <= 20
+        && data.createdAt is timestamp;
+    }
+
+    function isValidCertificate(data) {
+      return data.keys().hasAll([
+          'id', 'ownerUid', 'certificateNumber', 'ebookId', 'ebookDocId',
+          'studentName', 'schoolName', 'subjectTitle', 'objectiveScore',
+          'verificationCode', 'status', 'issuedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerUid', 'certificateNumber', 'userId', 'ebookId', 'ebookDocId',
+          'studentName', 'className', 'schoolName', 'subjectTitle', 'objectiveScore',
+          'teacherName', 'principalName', 'verificationCode', 'status', 'issuedAt'
+        ])
+        && data.id is int && data.id >= 1
+        && isValidId(data.ownerUid)
+        && isOptInt(data, 'userId')
+        && data.certificateNumber is string && data.certificateNumber.size() >= 3 && data.certificateNumber.size() <= 100
+        && data.ebookId is int && data.ebookId >= 1
+        && isValidId(data.ebookDocId)
+        && data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 200
+        && isOptStr(data, 'className', 100)
+        && data.schoolName is string && data.schoolName.size() >= 1 && data.schoolName.size() <= 200
+        && data.subjectTitle is string && data.subjectTitle.size() >= 1 && data.subjectTitle.size() <= 250
+        && data.objectiveScore is int && data.objectiveScore >= 0 && data.objectiveScore <= 100
+        && isOptStr(data, 'teacherName', 200)
+        && isOptStr(data, 'principalName', 200)
+        && isValidId(data.verificationCode) && data.verificationCode.size() >= 6 && data.verificationCode.size() <= 40
+        && data.status in ['active', 'revoked']
+        && data.issuedAt is timestamp;
+    }
+
+    function isValidActivityLog(data) {
+      return data.keys().hasAll(['id', 'actorUid', 'userName', 'userRole', 'action', 'entityType', 'createdAt'])
+        && data.keys().hasOnly(['id', 'actorUid', 'userId', 'userName', 'userRole', 'action', 'entityType', 'entityId', 'details', 'createdAt'])
+        && data.id is int && data.id >= 1
+        && isValidId(data.actorUid)
+        && isOptInt(data, 'userId')
+        && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 200
+        && data.userRole in ['super_admin', 'guru']
+        && data.action is string && data.action.size() >= 1 && data.action.size() <= 80
+        && data.entityType is string && data.entityType.size() >= 1 && data.entityType.size() <= 60
+        && isOptStr(data, 'entityId', 128)
+        && isOptStr(data, 'details', 1000)
+        && data.createdAt is timestamp;
+    }
+
+    // --- COLLECTION RULES ---
+
+    match /test/{docId} {
+      allow get: if docId == 'connection';
+      allow list, write: if false;
+    }
+
+    match /website_settings/{settingId} {
+      allow get: if settingId == 'main';
+      allow list: if isStaff();
+      allow create: if isSuperAdmin()
+        && isValidId(settingId) && settingId == 'main'
+        && isValidWebsiteSettings(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isSuperAdmin()
+        && isValidId(settingId) && settingId == 'main'
+        && isValidWebsiteSettings(incoming())
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'schoolName', 'slogan', 'logoUrl', 'faviconUrl', 'primaryColor',
+          'themeMode', 'bannerUrl', 'contactEmail', 'contactPhone', 'address',
+          'activeAcademicYear', 'activeSemester', 'principalName', 'principalSignatureUrl',
+          'certificatePrefix', 'certificateMinScore', 'footerText', 'developerInfo',
+          'maintenanceMode', 'isPublic', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    match /admins/{adminId} {
+      allow get: if isSignedIn() && isValidId(adminId) && (request.auth.uid == adminId || isSuperAdmin());
+      allow list: if isSuperAdmin();
+      allow create: if isSuperAdmin()
+        && isValidId(adminId)
+        && isValidAdminRecord(incoming())
+        && incoming().uid == adminId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSuperAdmin()
+        && isValidId(adminId)
+        && isValidAdminRecord(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'role', 'fullName', 'updatedAt']);
+      allow delete: if isSuperAdmin() && isValidId(adminId) && adminId != request.auth.uid;
+    }
+
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isStaff());
+      allow list: if isStaff();
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (userId == request.auth.uid && incoming().uid == request.auth.uid && (incoming().roleName == 'siswa' || isBootstrappedAdmin()))
+          || isSuperAdmin()
+        );
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (userId == request.auth.uid
+            && incoming().roleName == existing().roleName
+            && incoming().isActive == existing().isActive
+            && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'avatarUrl', 'bio', 'phone', 'nisnOrNip', 'classId', 'updatedAt']))
+          || (isSuperAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'roleName', 'classId', 'nisnOrNip', 'avatarUrl', 'bio', 'phone', 'assignedSubjects', 'isActive', 'updatedAt']))
+        );
+      allow delete: if isSuperAdmin() && isValidId(userId) && userId != request.auth.uid;
+    }
+
+    match /subjects/{subjectId} {
+      allow get, list: if resource.data.isPublic == true || isStaff();
+      allow create: if isStaff()
+        && isValidId(subjectId)
+        && isValidSubject(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if isStaff()
+        && isValidId(subjectId)
+        && isValidSubject(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['code', 'name', 'category', 'curriculum', 'description', 'teacherName', 'iconName', 'isPublic']);
+      allow delete: if isStaff() && isValidId(subjectId);
+    }
+
+    match /classes/{classId} {
+      allow get, list: if resource.data.isPublic == true || isStaff();
+      allow create: if isStaff()
+        && isValidId(classId)
+        && isValidClassRoom(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if isStaff()
+        && isValidId(classId)
+        && isValidClassRoom(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'gradeLevel', 'rombel', 'semester', 'academicYear', 'homeroomTeacher', 'isPublic']);
+      allow delete: if isStaff() && isValidId(classId);
+    }
+
+    match /announcements/{announcementId} {
+      allow get, list: if resource.data.isPublic == true || isStaff();
+      allow create: if isStaff()
+        && isValidId(announcementId)
+        && isValidAnnouncement(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if isStaff()
+        && isValidId(announcementId)
+        && isValidAnnouncement(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'content', 'category', 'targetRole', 'imageUrl', 'attachmentName', 'attachmentUrl', 'authorName', 'isPinned', 'isPublic']);
+      allow delete: if isStaff() && isValidId(announcementId);
+    }
+
+    match /ebooks/{ebookId} {
+      allow get, list: if resource.data.status == 'published' || isStaff();
+      allow create: if isStaff()
+        && isValidId(ebookId)
+        && isValidEbook(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isStaff()
+        && isValidId(ebookId)
+        && isValidEbook(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'slug', 'title', 'subtitle', 'description', 'coverUrl', 'subjectId',
+          'gradeLevel', 'semester', 'curriculum', 'authorId', 'authorUid', 'authorName',
+          'authorTitle', 'authorBio', 'status', 'scheduledAt', 'pdfUrl', 'metadata', 'updatedAt'
+        ]);
+      allow delete: if isStaff() && isValidId(ebookId);
+    }
+
+    match /chapters/{chapterId} {
+      allow get, list: if resource.data.isPublic == true || isStaff();
+      allow create: if isStaff()
+        && isValidId(chapterId)
+        && isValidChapter(incoming())
+        && incoming().createdAt == request.time
+        && (exists(/databases/$(database)/documents/ebooks/$(incoming().ebookDocId))
+            || existsAfter(/databases/$(database)/documents/ebooks/$(incoming().ebookDocId)));
+      allow update: if isStaff()
+        && isValidId(chapterId)
+        && isValidChapter(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().ebookId == existing().ebookId
+        && incoming().ebookDocId == existing().ebookDocId
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'orderIndex', 'title', 'subtitle', 'learningObjectives', 'triggerQuestion',
+          'apperception', 'summary', 'islamicValues', 'didYouKnow', 'realLifeExample',
+          'workedExample', 'selfActivity', 'isPublic'
+        ]);
+      allow delete: if isStaff() && isValidId(chapterId);
+    }
+
+    match /pages/{pageId} {
+      allow get, list: if resource.data.isPublic == true || isStaff();
+      allow create: if isStaff()
+        && isValidId(pageId)
+        && isValidPage(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (exists(/databases/$(database)/documents/ebooks/$(incoming().ebookDocId))
+            || existsAfter(/databases/$(database)/documents/ebooks/$(incoming().ebookDocId)))
+        && (exists(/databases/$(database)/documents/chapters/$(incoming().chapterDocId))
+            || existsAfter(/databases/$(database)/documents/chapters/$(incoming().chapterDocId)));
+      allow update: if isStaff()
+        && isValidId(pageId)
+        && isValidPage(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().ebookId == existing().ebookId
+        && incoming().ebookDocId == existing().ebookDocId
+        && incoming().chapterId == existing().chapterId
+        && incoming().chapterDocId == existing().chapterDocId
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'orderIndex', 'title', 'layoutType', 'blocks', 'audioNarrationText', 'isPublic', 'updatedAt'
+        ]);
+      allow delete: if isStaff() && isValidId(pageId);
+    }
+
+    match /quizzes/{quizId} {
+      allow get, list: if resource.data.isPublished == true || isStaff();
+      allow create: if isStaff()
+        && isValidId(quizId)
+        && isValidQuiz(incoming())
+        && incoming().createdAt == request.time
+        && (exists(/databases/$(database)/documents/ebooks/$(incoming().ebookDocId))
+            || existsAfter(/databases/$(database)/documents/ebooks/$(incoming().ebookDocId)));
+      allow update: if isStaff()
+        && isValidId(quizId)
+        && isValidQuiz(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().ebookId == existing().ebookId
+        && incoming().ebookDocId == existing().ebookDocId
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'description', 'quizType', 'durationMinutes',
+          'maxAttempts', 'shuffleQuestions', 'passingScore', 'isPublished'
+        ]);
+      allow delete: if isStaff() && isValidId(quizId);
+    }
+
+    match /questions/{questionId} {
+      allow get, list: if resource.data.isPublic == true || isStaff();
+      allow create: if isStaff()
+        && isValidId(questionId)
+        && isValidQuestion(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if isStaff()
+        && isValidId(questionId)
+        && isValidQuestion(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'quizId', 'ebookId', 'ebookDocId', 'subjectId', 'questionType',
+          'prompt', 'imageUrl', 'options', 'correctAnswer', 'explanation',
+          'rubric', 'weight', 'difficulty', 'orderIndex', 'isPublic'
+        ]);
+      allow delete: if isStaff() && isValidId(questionId);
+    }
+
+    match /media/{mediaId} {
+      allow get, list: if resource.data.isPublic == true || isStaff();
+      allow create: if isStaff()
+        && isValidId(mediaId)
+        && isValidMediaAsset(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if isStaff()
+        && isValidId(mediaId)
+        && isValidMediaAsset(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'fileType', 'mimeType', 'url', 'sizeBytes', 'isPublic']);
+      allow delete: if isStaff() && isValidId(mediaId);
+    }
+
+    match /student_progress/{progressId} {
+      allow get, list: if isSignedIn() && (resource.data.ownerUid == request.auth.uid || isStaff());
+      allow create: if isVerifiedUser()
+        && isValidId(progressId)
+        && isValidStudentProgress(incoming())
+        && incoming().ownerUid == request.auth.uid
+        && incoming().lastAccessedAt == request.time
+        && exists(/databases/$(database)/documents/ebooks/$(incoming().ebookDocId));
+      allow update: if isVerifiedUser()
+        && isValidId(progressId)
+        && isValidStudentProgress(incoming())
+        && existing().ownerUid == request.auth.uid
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().ebookId == existing().ebookId
+        && incoming().ebookDocId == existing().ebookDocId
+        && incoming().lastAccessedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'completedSections', 'currentPageIndex', 'percentComplete',
+          'timeSpentSeconds', 'starsEarned', 'badges', 'lastAccessedAt'
+        ]);
+      allow delete: if isSuperAdmin() && isValidId(progressId);
+    }
+
+    match /quiz_attempts/{attemptId} {
+      allow get, list: if isSignedIn() && (resource.data.ownerUid == request.auth.uid || isStaff());
+      allow create: if isVerifiedUser()
+        && isValidId(attemptId)
+        && isValidQuizAttempt(incoming())
+        && (incoming().ownerUid == request.auth.uid || isStaff())
+        && incoming().completedAt == request.time
+        && (exists(/databases/$(database)/documents/ebooks/$(incoming().ebookDocId))
+            || existsAfter(/databases/$(database)/documents/ebooks/$(incoming().ebookDocId)));
+      allow update: if false;
+      allow delete: if isSuperAdmin() && isValidId(attemptId);
+    }
+
+    match /student_answers/{answerId} {
+      allow get, list: if isSignedIn() && (resource.data.ownerUid == request.auth.uid || isStaff());
+      allow create: if isVerifiedUser()
+        && isValidId(answerId)
+        && isValidStudentAnswer(incoming())
+        && incoming().ownerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && (exists(/databases/$(database)/documents/quiz_attempts/$(incoming().attemptDocId))
+            || existsAfter(/databases/$(database)/documents/quiz_attempts/$(incoming().attemptDocId)));
+      allow update: if isStaff()
+        && isValidId(answerId)
+        && isValidStudentAnswer(incoming())
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().attemptId == existing().attemptId
+        && incoming().attemptDocId == existing().attemptDocId
+        && incoming().questionId == existing().questionId
+        && incoming().diff(existing()).affectedKeys().hasOnly(['scoreAwarded', 'teacherFeedback', 'isCorrect']);
+      allow delete: if isSuperAdmin() && isValidId(answerId);
+    }
+
+    match /reflections/{reflectionId} {
+      allow get, list: if isSignedIn() && (resource.data.ownerUid == request.auth.uid || isStaff());
+      allow create: if isVerifiedUser()
+        && isValidId(reflectionId)
+        && isValidReflection(incoming())
+        && incoming().ownerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/ebooks/$(incoming().ebookDocId));
+      allow update, delete: if false;
+    }
+
+    match /certificates/{certId} {
+      allow get: if isValidId(certId);
+      allow list: if isSignedIn() && (resource.data.ownerUid == request.auth.uid || isStaff());
+      allow create: if isVerifiedUser()
+        && isValidId(certId)
+        && isValidCertificate(incoming())
+        && incoming().ownerUid == request.auth.uid
+        && incoming().verificationCode == certId
+        && incoming().status == 'active'
+        && incoming().issuedAt == request.time
+        && exists(/databases/$(database)/documents/ebooks/$(incoming().ebookDocId));
+      allow update: if isStaff()
+        && isValidId(certId)
+        && isValidCertificate(incoming())
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().issuedAt == existing().issuedAt
+        && incoming().verificationCode == existing().verificationCode
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+      allow delete: if isSuperAdmin() && isValidId(certId);
+    }
+
+    match /activity_logs/{logId} {
+      allow get, list: if isStaff();
+      allow create: if isStaff()
+        && isValidId(logId)
+        && isValidActivityLog(incoming())
+        && incoming().actorUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+  }
+}
