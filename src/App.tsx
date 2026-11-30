@@ -3,8 +3,10 @@ import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { auth } from './lib/firebase';
 import { apiFetch, setAuthToken } from './lib/api';
 import { clearUserCache } from './lib/firestore-service';
+import { getPostLoginView } from './utils/dashboard-stats';
 import type {
   AnnouncementItem,
+  ClassItem,
   EbookItem,
   SubjectItem,
   UserProfile,
@@ -13,10 +15,11 @@ import type {
 import { LibraryPortal } from './components/LibraryPortal';
 import { EbookReader } from './components/EbookReader';
 import { AdminDashboard } from './components/AdminDashboard';
-import { AuthModal } from './components/AuthModal';
+import { StudentDashboard } from './components/StudentDashboard';
+import { AuthModal, type LoginPortalRole } from './components/AuthModal';
 import { MadrasahLogo } from './components/BrandOrnament';
 
-type AppView = 'library' | 'reader' | 'admin';
+type AppView = 'library' | 'reader' | 'admin' | 'student';
 
 export default function App() {
   const [view, setView] = useState<AppView>('library');
@@ -25,12 +28,14 @@ export default function App() {
   const [settings, setSettings] = useState<WebsiteSettings | null>(null);
   const [ebooks, setEbooks] = useState<EbookItem[]>([]);
   const [subjects, setSubjects] = useState<SubjectItem[]>([]);
+  const [classes, setClasses] = useState<ClassItem[]>([]);
   const [announcements, setAnnouncements] = useState<AnnouncementItem[]>([]);
   const [bootLoading, setBootLoading] = useState(true);
   const [bootError, setBootError] = useState('');
 
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authInitialRole, setAuthInitialRole] = useState<LoginPortalRole>('siswa');
 
   const [darkMode, setDarkMode] = useState<boolean>(() => {
     try {
@@ -56,6 +61,7 @@ export default function App() {
         apiFetch<{
           settings: WebsiteSettings | null;
           subjects: SubjectItem[];
+          classes: ClassItem[];
           announcements: AnnouncementItem[];
           ebooks: EbookItem[];
         }>('/api/public/bootstrap'),
@@ -65,6 +71,7 @@ export default function App() {
       ]);
       setSettings(boot.settings);
       setSubjects(boot.subjects);
+      setClasses(boot.classes || []);
       setAnnouncements(boot.announcements);
       setEbooks(boot.ebooks);
       setCurrentUser(authStatus.user ?? null);
@@ -116,12 +123,15 @@ export default function App() {
     return () => unsub();
   }, [loadBootstrap]);
 
-  const handleAuthSuccess = (user: UserProfile) => {
+  const handleOpenAuth = (initialRole: LoginPortalRole = 'siswa') => {
+    setAuthInitialRole(initialRole);
+    setAuthModalOpen(true);
+  };
+
+  const handleAuthSuccess = (user: UserProfile, preferredView?: 'student' | 'admin') => {
     setCurrentUser(user);
     loadBootstrap();
-    if (user.roleName === 'super_admin' || user.roleName === 'guru') {
-      setView('admin');
-    }
+    setView(preferredView ?? getPostLoginView(user.roleName));
   };
 
   const handleLogout = async () => {
@@ -183,8 +193,9 @@ export default function App() {
             setView('reader');
             window.scrollTo({ top: 0, behavior: 'smooth' });
           }}
-          onOpenAuth={() => setAuthModalOpen(true)}
+          onOpenAuth={handleOpenAuth}
           onOpenAdmin={() => setView('admin')}
+          onOpenStudentDashboard={() => setView('student')}
           onLogout={handleLogout}
         />
       )}
@@ -203,6 +214,28 @@ export default function App() {
         />
       )}
 
+      {view === 'student' && currentUser && (
+        <StudentDashboard
+          currentUser={currentUser}
+          settings={settings}
+          ebooks={ebooks}
+          subjects={subjects}
+          classes={classes}
+          announcements={announcements}
+          darkMode={darkMode}
+          onToggleDarkMode={() => setDarkMode((d) => !d)}
+          onBackToPortal={() => setView('library')}
+          onOpenAdmin={() => setView('admin')}
+          onOpenEbook={(id) => {
+            setSelectedEbookId(id);
+            setView('reader');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+          onProfileUpdated={(updated) => setCurrentUser(updated)}
+          onLogout={handleLogout}
+        />
+      )}
+
       {view === 'admin' && currentUser && (currentUser.roleName === 'super_admin' || currentUser.roleName === 'guru') && (
         <AdminDashboard
           currentUser={currentUser}
@@ -210,6 +243,7 @@ export default function App() {
           darkMode={darkMode}
           onToggleDarkMode={() => setDarkMode((d) => !d)}
           onBackToPortal={() => setView('library')}
+          onOpenStudentDashboard={() => setView('student')}
           onPreviewEbook={(id) => {
             setSelectedEbookId(id);
             setView('reader');
@@ -222,6 +256,8 @@ export default function App() {
 
       <AuthModal
         open={authModalOpen}
+        initialRole={authInitialRole}
+        classes={classes}
         onClose={() => setAuthModalOpen(false)}
         logoUrl={settings?.logoUrl}
         onAuthSuccess={handleAuthSuccess}

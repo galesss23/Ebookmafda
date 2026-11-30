@@ -52,7 +52,18 @@ import type {
 let currentUserCache: UserProfile | null = null;
 const syncInFlight = new Map<string, Promise<UserProfile>>();
 let seedInFlight: Promise<void> | null = null;
+let pendingStudentIdentity: {
+  fullName?: string | null;
+  nisnOrNip?: string | null;
+  classId?: number | null;
+} | null = null;
 let idCounter = 0;
+
+export function setPendingStudentIdentity(
+  identity: { fullName?: string | null; nisnOrNip?: string | null; classId?: number | null } | null
+) {
+  pendingStudentIdentity = identity;
+}
 
 function nextNumericId(): number {
   idCounter = (idCounter + 1) % 100;
@@ -206,6 +217,9 @@ async function runSyncCurrentUserProfile(fbUser: FirebaseUser): Promise<UserProf
     handleFirestoreError(err, OperationType.GET, `users/${uid}`);
   }
 
+  const pending = pendingStudentIdentity;
+  pendingStudentIdentity = null;
+
   if (existingUser) {
     if (bootstrapped && existingUser.roleName !== 'super_admin') {
       try {
@@ -218,6 +232,41 @@ async function runSyncCurrentUserProfile(fbUser: FirebaseUser): Promise<UserProf
         handleFirestoreError(err, OperationType.UPDATE, `users/${uid}`);
       }
     }
+    if (pending && existingUser.roleName === 'siswa') {
+      const nextFullName = pending.fullName
+        ? clampNonEmpty(pending.fullName, existingUser.fullName, 'UserProfile', 'fullName', 200)
+        : existingUser.fullName;
+      const nextNisn = pending.nisnOrNip
+        ? clampString(pending.nisnOrNip, 'UserProfile', 'nisnOrNip', 50)
+        : existingUser.nisnOrNip;
+      const nextClassId =
+        pending.classId !== undefined && pending.classId !== null
+          ? pending.classId
+          : (existingUser.classId ?? null);
+
+      if (
+        nextFullName !== existingUser.fullName ||
+        nextNisn !== existingUser.nisnOrNip ||
+        nextClassId !== (existingUser.classId ?? null)
+      ) {
+        try {
+          await updateDoc(doc(db, 'users', uid), {
+            fullName: nextFullName,
+            nisnOrNip: nextNisn,
+            classId: nextClassId,
+            updatedAt: serverTimestamp(),
+          });
+          existingUser = {
+            ...existingUser,
+            fullName: nextFullName,
+            nisnOrNip: nextNisn,
+            classId: nextClassId,
+          };
+        } catch (err) {
+          handleFirestoreError(err, OperationType.UPDATE, `users/${uid}`);
+        }
+      }
+    }
     if (bootstrapped) {
       await ensureAdminDocAndSeed(fbUser, existingUser);
     }
@@ -225,20 +274,33 @@ async function runSyncCurrentUserProfile(fbUser: FirebaseUser): Promise<UserProf
     return existingUser;
   }
 
+  const initialFullName =
+    pending && resolvedRole === 'siswa' && pending.fullName
+      ? pending.fullName
+      : fbUser.displayName || email.split('@')[0];
+  const initialNisn =
+    pending && resolvedRole === 'siswa' && pending.nisnOrNip
+      ? clampString(pending.nisnOrNip, 'UserProfile', 'nisnOrNip', 50)
+      : '';
+  const initialClassId =
+    pending && resolvedRole === 'siswa' && pending.classId !== undefined && pending.classId !== null
+      ? pending.classId
+      : null;
+
   const newProfile: UserProfile = {
     id: nextNumericId(),
     uid,
     email,
     fullName: clampNonEmpty(
-      fbUser.displayName || email.split('@')[0],
+      initialFullName,
       'Pengguna Madrasah',
       'UserProfile',
       'fullName',
       200
     ),
     roleName: resolvedRole,
-    classId: null,
-    nisnOrNip: '',
+    classId: initialClassId,
+    nisnOrNip: initialNisn,
     avatarUrl: clampString(fbUser.photoURL || '', 'UserProfile', 'avatarUrl', 2000),
     bio: '',
     phone: '',
@@ -254,8 +316,8 @@ async function runSyncCurrentUserProfile(fbUser: FirebaseUser): Promise<UserProf
       email: newProfile.email,
       fullName: newProfile.fullName,
       roleName: newProfile.roleName,
-      classId: null,
-      nisnOrNip: '',
+      classId: newProfile.classId,
+      nisnOrNip: newProfile.nisnOrNip,
       avatarUrl: newProfile.avatarUrl,
       bio: '',
       phone: '',
@@ -942,6 +1004,63 @@ async function handleVerifyCertificate(code: string) {
   return { valid: found.status === 'active', certificate: found };
 }
 
+async function handleStudentDashboard() {
+  const fbUser = auth.currentUser;
+  if (!fbUser) throw new Error('Silakan masuk terlebih dahulu untuk membuka Dashboard Siswa.');
+
+  const uid = fbUser.uid;
+  const [progRows, attRows, refRows, certRows] = await Promise.all([
+    getSafeDocs<any>('student_progress', [where('ownerUid', '==', uid)]),
+    getSafeDocs<any>('quiz_attempts', [where('ownerUid', '==', uid)]),
+    getSafeDocs<any>('reflections', [where('ownerUid', '==', uid)]),
+    getSafeDocs<CertificateRecord>('certificates', [where('ownerUid', '==', uid)]),
+  ]);
+
+  return {
+    progress: progRows.map((r) => r.data).sort((a, b) => (b.lastAccessedAt || '').localeCompare(a.lastAccessedAt || '')),
+    attempts: attRows.map((r) => r.data).sort((a, b) => (b.completedAt || '').localeCompare(a.completedAt || '')),
+    reflections: refRows.map((r) => r.data).sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || '')),
+    certificates: certRows.map((r) => r.data).sort((a, b) => (b.issuedAt || '').localeCompare(a.issuedAt || '')),
+  };
+}
+
+async function handleUpdateOwnProfile(body: Record<string, any>): Promise<UserProfile> {
+  const fbUser = auth.currentUser;
+  if (!fbUser) throw new Error('Sesi tidak valid. Silakan masuk terlebih dahulu.');
+  const existing = currentUserCache ?? (await syncCurrentUserProfile(fbUser));
+
+  const patch: Record<string, any> = {
+    fullName: clampNonEmpty(body.fullName ?? existing.fullName, existing.fullName, 'UserProfile', 'fullName', 200),
+    nisnOrNip: clampString(body.nisnOrNip ?? existing.nisnOrNip ?? '', 'UserProfile', 'nisnOrNip', 50),
+    classId: body.classId !== undefined ? (body.classId ? Number(body.classId) : null) : (existing.classId ?? null),
+    phone: clampString(body.phone ?? existing.phone ?? '', 'UserProfile', 'phone', 40),
+    bio: clampString(body.bio ?? existing.bio ?? '', 'UserProfile', 'bio', 1000),
+    updatedAt: serverTimestamp(),
+  };
+
+  if (body.avatarUrl !== undefined) {
+    patch.avatarUrl = clampString(sanitizeExternalUrl(body.avatarUrl), 'UserProfile', 'avatarUrl', 2000);
+  }
+
+  try {
+    await updateDoc(doc(db, 'users', fbUser.uid), patch);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `users/${fbUser.uid}`);
+  }
+
+  const updated: UserProfile = {
+    ...existing,
+    fullName: patch.fullName,
+    nisnOrNip: patch.nisnOrNip,
+    classId: patch.classId,
+    phone: patch.phone,
+    bio: patch.bio,
+    avatarUrl: patch.avatarUrl !== undefined ? patch.avatarUrl : existing.avatarUrl,
+  };
+  currentUserCache = updated;
+  return updated;
+}
+
 // --- ADMIN / STAFF CMS ROUTES ---
 
 async function handleAdminDashboard() {
@@ -1102,6 +1221,14 @@ export async function dispatchApiRequest<T = any>(
   const certVerifyMatch = pathname.match(/^\/api\/public\/certificates\/verify\/([^/]+)$/);
   if (certVerifyMatch && method === 'GET') {
     return (await handleVerifyCertificate(decodeURIComponent(certVerifyMatch[1]))) as T;
+  }
+
+  if (pathname === '/api/student/dashboard' && method === 'GET') {
+    return (await handleStudentDashboard()) as T;
+  }
+
+  if ((pathname === '/api/student/profile' || pathname === '/api/auth/profile') && (method === 'PUT' || method === 'PATCH')) {
+    return (await handleUpdateOwnProfile(body)) as T;
   }
 
   // Admin Dashboard
@@ -1777,6 +1904,12 @@ export async function dispatchApiRequest<T = any>(
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
+      } else if (patch.roleName === 'siswa' && target.data.uid !== actor.uid) {
+        try {
+          await deleteDoc(doc(db, 'admins', target.data.uid));
+        } catch {
+          // Ignore if admin record did not exist
+        }
       }
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `users/${target.docId}`);

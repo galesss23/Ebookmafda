@@ -28,6 +28,7 @@ import {
   Moon,
   ArrowLeft,
   Upload,
+  GraduationCap,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -42,6 +43,7 @@ import {
 } from 'recharts';
 import { apiFetch } from '../lib/api';
 import { toCsvString } from '../utils/scoring';
+import { getVisibleAdminNavIds, type AdminMenuId } from '../utils/dashboard-stats';
 import type {
   AnnouncementItem,
   CertificateRecord,
@@ -66,25 +68,6 @@ import {
   BackupRestorePanel,
   downloadTextFile,
 } from './AdminSubPanels';
-
-type AdminMenuId =
-  | 'dashboard'
-  | 'ebooks'
-  | 'editor'
-  | 'subjects'
-  | 'classes'
-  | 'teachers'
-  | 'students'
-  | 'questions'
-  | 'quizzes'
-  | 'results'
-  | 'certificates'
-  | 'announcements'
-  | 'media'
-  | 'reports'
-  | 'settings'
-  | 'backup'
-  | 'logs';
 
 const ADMIN_NAV: Array<{ id: AdminMenuId; label: string; icon: React.ComponentType<{ className?: string }> }> = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -112,6 +95,7 @@ interface AdminDashboardProps {
   darkMode: boolean;
   onToggleDarkMode: () => void;
   onBackToPortal: () => void;
+  onOpenStudentDashboard?: () => void;
   onPreviewEbook: (ebookId: number) => void;
   onBootstrapRefresh: () => void;
   onSettingsUpdated: (updated: WebsiteSettings) => void;
@@ -124,6 +108,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   darkMode,
   onToggleDarkMode,
   onBackToPortal,
+  onOpenStudentDashboard,
   onPreviewEbook,
   onBootstrapRefresh,
   onSettingsUpdated,
@@ -296,11 +281,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     reader.readAsText(file);
   };
 
-  const activeNavLabel = ADMIN_NAV.find((n) => n.id === activeTab)?.label || 'Dashboard';
+  const isSuperAdmin = currentUser.roleName === 'super_admin';
+  const visibleIds = getVisibleAdminNavIds(currentUser.roleName);
+  const visibleNav = ADMIN_NAV.filter((item) => visibleIds.includes(item.id));
+  const effectiveTab: AdminMenuId = visibleIds.includes(activeTab) ? activeTab : 'dashboard';
+  const activeNavLabel = visibleNav.find((n) => n.id === effectiveTab)?.label || 'Dashboard';
 
   return (
     <div className="min-h-screen flex bg-[#F7F6F2] dark:bg-[#0B1412] text-slate-900 dark:text-stone-100">
-      {/* Collapsible Emerald-White-Gold Sidebar (All 18 Menus) */}
+      {/* Collapsible Emerald-White-Gold Sidebar */}
       <aside
         className={`no-print sticky top-0 h-screen bg-[#064E3B] text-stone-100 border-r border-amber-500/25 flex flex-col transition-all duration-200 shrink-0 ${
           collapsed ? 'w-[70px]' : 'w-64'
@@ -311,7 +300,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <div className="flex items-center gap-2.5 min-w-0">
               <MadrasahLogo logoUrl={settings?.logoUrl} size="sm" />
               <div className="min-w-0">
-                <p className="text-xs font-display font-bold truncate text-white">CMS Madrasah</p>
+                <p className="text-xs font-display font-bold truncate text-white">
+                  {isSuperAdmin ? 'CMS Madrasah' : 'Dashboard Guru'}
+                </p>
                 <p className="text-[10px] text-amber-300 truncate">MA Mafatihul Huda</p>
               </div>
             </div>
@@ -326,10 +317,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </button>
         </div>
 
-        <nav aria-label="Menu Administrator" className="flex-1 overflow-y-auto p-2 space-y-0.5">
-          {ADMIN_NAV.map((item) => {
+        <nav aria-label={isSuperAdmin ? 'Menu Administrator' : 'Menu Guru'} className="flex-1 overflow-y-auto p-2 space-y-0.5">
+          {visibleNav.map((item) => {
             const Icon = item.icon;
-            const active = activeTab === item.id;
+            const active = effectiveTab === item.id;
             return (
               <button
                 key={item.id}
@@ -375,12 +366,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {onOpenStudentDashboard && (
+              <button
+                type="button"
+                onClick={onOpenStudentDashboard}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-700/40 text-emerald-800 dark:text-emerald-300 text-xs font-semibold hover:bg-emerald-50 dark:hover:bg-emerald-950/50 whitespace-nowrap"
+              >
+                <GraduationCap className="w-3.5 h-3.5" /> Dashboard Siswa
+              </button>
+            )}
             <button
               type="button"
               onClick={onBackToPortal}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-stone-300 dark:border-emerald-800 text-xs font-semibold hover:bg-stone-100 dark:hover:bg-emerald-950 whitespace-nowrap"
             >
-              <ArrowLeft className="w-3.5 h-3.5" /> Portal Siswa
+              <ArrowLeft className="w-3.5 h-3.5" /> Perpustakaan
             </button>
             <button
               type="button"
@@ -395,8 +395,46 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
         <main className="flex-1 p-6 max-w-6xl w-full mx-auto space-y-6">
           {/* 1. DASHBOARD OVERVIEW */}
-          {activeTab === 'dashboard' && dashData && (
+          {effectiveTab === 'dashboard' && dashData && (
             <div className="space-y-6">
+              {!isSuperAdmin && (
+                <section className="rounded-xl border border-stone-200 dark:border-emerald-900/60 bg-white dark:bg-[#121F1C] p-5 flex flex-wrap items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <p className="text-xs text-slate-500 dark:text-stone-400">
+                      Portal Mengajar Guru · {settings?.activeAcademicYear || '2026/2027'} ({settings?.activeSemester || 'Ganjil'})
+                    </p>
+                    <h2 className="text-lg font-display font-bold">
+                      Assalamu&apos;alaikum, {currentUser.fullName}
+                    </h2>
+                    <p className="text-xs text-slate-600 dark:text-stone-400">
+                      Kelola materi e-book interaktif, bank soal, penilaian siswa, dan pengumuman kelas dari satu ruang kerja.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('editor')}
+                      className="px-3.5 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold"
+                    >
+                      Buka Editor E-Book
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('questions')}
+                      className="px-3.5 py-2 rounded-lg border border-stone-300 dark:border-emerald-800 text-xs font-semibold hover:bg-stone-100 dark:hover:bg-emerald-950"
+                    >
+                      Bank Soal
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('results')}
+                      className="px-3.5 py-2 rounded-lg border border-stone-300 dark:border-emerald-800 text-xs font-semibold hover:bg-stone-100 dark:hover:bg-emerald-950"
+                    >
+                      Nilai Siswa
+                    </button>
+                  </div>
+                </section>
+              )}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
                 {[
                   { label: 'Jumlah Siswa', val: dashData.stats.totalSiswa },
@@ -480,7 +518,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           )}
 
           {/* 2. MANAJEMEN E-BOOK */}
-          {activeTab === 'ebooks' && (
+          {effectiveTab === 'ebooks' && (
             <div className="space-y-6">
               <form
                 onSubmit={handleCreateEbook}
@@ -625,7 +663,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           )}
 
           {/* 3. EDITOR E-BOOK WYSIWYG */}
-          {activeTab === 'editor' && (
+          {effectiveTab === 'editor' && (
             <WysiwygEditor
               ebooks={ebooks}
               initialEbookId={editorTargetId}
@@ -635,7 +673,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           )}
 
           {/* 4. MATA PELAJARAN */}
-          {activeTab === 'subjects' && (
+          {effectiveTab === 'subjects' && (
             <div className="space-y-5">
               <form onSubmit={handleCreateSubject} className="rounded-xl border border-stone-200 dark:border-emerald-900/60 bg-white dark:bg-[#121F1C] p-5 grid grid-cols-1 md:grid-cols-5 gap-3">
                 <input type="text" required value={subjCode} onChange={(e) => setSubjCode(e.target.value)} placeholder="Kode (mis. KIM-MA)" className="px-3 py-2 rounded-lg border border-stone-300 dark:border-emerald-800 bg-white dark:bg-[#0B1412] text-xs" />
@@ -672,7 +710,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           )}
 
           {/* 5. MANAJEMEN KELAS */}
-          {activeTab === 'classes' && (
+          {effectiveTab === 'classes' && (
             <div className="space-y-5">
               <form onSubmit={handleCreateClass} className="rounded-xl border border-stone-200 dark:border-emerald-900/60 bg-white dark:bg-[#121F1C] p-5 grid grid-cols-1 md:grid-cols-4 gap-3">
                 <input type="text" required value={clsName} onChange={(e) => setClsName(e.target.value)} placeholder="Nama Kelas (mis. XI IPA 2)" className="px-3 py-2 rounded-lg border border-stone-300 dark:border-emerald-800 bg-white dark:bg-[#0B1412] text-xs" />
@@ -708,8 +746,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           )}
 
           {/* 6 & 7. DATA GURU & DATA SISWA */}
-          {(activeTab === 'teachers' || activeTab === 'students') && (() => {
-            const roleKey = activeTab === 'teachers' ? 'guru' : 'siswa';
+          {(effectiveTab === 'teachers' || effectiveTab === 'students') && (() => {
+            const roleKey = effectiveTab === 'teachers' ? 'guru' : 'siswa';
             const filtered = usersList.filter(
               (u) =>
                 u.roleName === roleKey &&
@@ -719,6 +757,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             );
             return (
               <div className="space-y-5">
+                {currentUser.roleName === 'super_admin' && (
+                  <p className="text-xs text-slate-600 dark:text-stone-400">
+                    {roleKey === 'guru'
+                      ? 'Untuk mengaktifkan akun Google baru sebagai Guru, minta guru masuk sekali lewat Portal Login lalu ubah perannya di tab Data Siswa menjadi Guru.'
+                      : 'Daftar siswa yang masuk lewat Google Sign-In muncul otomatis di sini. Super Admin dapat mempromosikan akun ke Guru atau Super Admin langsung dari kolom Aksi.'}
+                  </p>
+                )}
                 {currentUser.roleName === 'super_admin' && (
                   <form
                     onSubmit={(e) => handleCreateUser(e, roleKey)}
@@ -837,7 +882,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           })()}
 
           {/* 8. BANK SOAL */}
-          {activeTab === 'questions' && (
+          {effectiveTab === 'questions' && (
             <QuestionBankPanel
               ebooks={ebooks}
               subjects={subjects}
@@ -848,7 +893,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           )}
 
           {/* 9. KUIS & EVALUASI */}
-          {activeTab === 'quizzes' && (
+          {effectiveTab === 'quizzes' && (
             <div className="rounded-xl border border-stone-200 dark:border-emerald-900/60 bg-white dark:bg-[#121F1C] divide-y divide-stone-200 dark:divide-emerald-900/40">
               {quizzes.map((qz) => (
                 <div key={qz.id} className="p-4 flex flex-wrap items-center justify-between gap-4 text-xs">
@@ -893,17 +938,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           )}
 
           {/* 10 & 14. HASIL PEMBELAJARAN & LAPORAN */}
-          {(activeTab === 'results' || activeTab === 'reports') && (
+          {(effectiveTab === 'results' || effectiveTab === 'reports') && (
             <ResultsAndReportsPanel resultsData={resultsData} ebooks={ebooks} classes={classes} />
           )}
 
           {/* 11. SERTIFIKAT */}
-          {activeTab === 'certificates' && (
+          {effectiveTab === 'certificates' && (
             <CertificatesAdminPanel certs={certs} onRefresh={loadAll} />
           )}
 
           {/* 12. PENGUMUMAN */}
-          {activeTab === 'announcements' && (
+          {effectiveTab === 'announcements' && (
             <AnnouncementsAdminPanel
               announcements={announcements}
               onRefresh={() => { loadAll(); onBootstrapRefresh(); }}
@@ -911,12 +956,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           )}
 
           {/* 13. MEDIA LIBRARY */}
-          {activeTab === 'media' && (
+          {effectiveTab === 'media' && (
             <MediaLibraryPanel mediaList={mediaList} onRefresh={loadAll} />
           )}
 
           {/* 15. PENGATURAN WEBSITE */}
-          {activeTab === 'settings' && (
+          {effectiveTab === 'settings' && (
             <WebsiteSettingsPanel
               settings={settings}
               currentUser={currentUser}
@@ -928,12 +973,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           )}
 
           {/* 16. BACKUP & RESTORE */}
-          {activeTab === 'backup' && (
+          {effectiveTab === 'backup' && (
             <BackupRestorePanel currentUser={currentUser} onRestored={() => { loadAll(); onBootstrapRefresh(); }} />
           )}
 
           {/* 17. LOG AKTIVITAS */}
-          {activeTab === 'logs' && (
+          {effectiveTab === 'logs' && (
             <div className="rounded-xl border border-stone-200 dark:border-emerald-900/60 bg-white dark:bg-[#121F1C] divide-y divide-stone-200 dark:divide-emerald-900/40 text-xs">
               {logs.map((l) => (
                 <div key={l.id} className="p-4 flex flex-wrap items-center justify-between gap-2">
